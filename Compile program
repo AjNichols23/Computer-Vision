@@ -1,0 +1,40 @@
+from google.colab import drive
+drive.mount('/content/drive')
+!pip install roboflow ultralytics
+project_dir = "/content/drive/MyDrive/Fruit_train"
+from ultralytics import YOLO
+
+
+project_dir = "/content/drive/MyDrive/Fruit_train"
+
+
+model = YOLO("yolov8n-seg.pt")
+
+
+model.train(
+    data=f"{project_dir}/data.yaml",
+    epochs=50,
+    imgsz=640,
+    project=project_dir,   # save outputs in Prosthetic
+    name="train_seg",      # optional experiment folder name
+    exist_ok=True           # overwrite if folder exists
+# Load your trained model weights
+model = YOLO(f"{project_dir}/train_seg/weights/best.pt")
+from ultralytics import YOLO
+
+
+project_dir = "/content/drive/MyDrive/Fruit_train"
+
+
+# Load your trained weights
+model = YOLO(f"{project_dir}/train_seg/weights/best.pt")
+
+
+# Export directly to TensorFlow Lite
+model.export(format="tflite")
+
+
+
+
+# Export to ONNX
+model.export(format="onnx")
