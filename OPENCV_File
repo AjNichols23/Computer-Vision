@@ -1,0 +1,117 @@
+from ultralytics import YOLO
+import cv2
+import numpy as np
+import time
+
+# Load segmentation model
+model = YOLO("best.onnx")
+
+CONF_THRESH = 0.8
+STABLE_FRAMES_REQUIRED = 5   # number of consecutive frames to confirm egg
+PROMPT_TIMEOUT = 5           # seconds to wait for response
+
+# Camera
+cap = cv2.VideoCapture(0)
+if not cap.isOpened():
+    print("ERROR: Could not access camera.")
+    exit()
+
+print("Running YOLOv8 Segmentation with confirmation system...")
+
+#  STATE VARIABLES 
+egg_counter = 0
+asking_user = False
+prompt_start_time = 0
+
+while True:
+    ret, frame = cap.read()
+    if not ret:
+        break
+
+    egg_detected_this_frame = False
+
+    results = model(frame, stream=True)
+
+    for r in results:
+        boxes = r.boxes
+        masks = r.masks
+
+        if boxes is None:
+            continue
+
+        for i, box in enumerate(boxes):
+            conf = float(box.conf[0])
+            if conf < CONF_THRESH:
+                continue
+
+            cls = int(box.cls[0])
+            label_name = model.names[cls]
+            x1, y1, x2, y2 = map(int, box.xyxy[0])
+
+            # Draw box
+            cv2.rectangle(frame, (x1, y1), (x2, y2), (0,255,0), 2)
+            label = f"{label_name} {conf:.2f}"
+            cv2.putText(frame, label, (x1, y1 - 8),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0,255,0), 2)
+
+            # Mask
+            if masks is not None:
+                mask = masks.data[i].cpu().numpy()
+                mask = cv2.resize(mask, (frame.shape[1], frame.shape[0]))
+                colored_mask = np.zeros_like(frame, dtype=np.uint8)
+                colored_mask[:, :, 1] = (mask * 255).astype(np.uint8)
+                frame = cv2.addWeighted(frame, 1.0, colored_mask, 0.4, 0)
+
+            #  EGG DETECTION LOGIC 
+            if label_name.lower() == "egg":
+                egg_detected_this_frame = True
+
+    
+    if egg_detected_this_frame:
+        egg_counter += 1
+    else:
+        egg_counter = 0
+
+    #  ASK USER AFTER STABLE DETECTION 
+    if egg_counter >= STABLE_FRAMES_REQUIRED and not asking_user:
+        asking_user = True
+        prompt_start_time = time.time()
+
+    #  DISPLAY PROMPT 
+    
+    if asking_user:
+        cv2.putText(frame,
+            "Egg detected: Pinch grip? (Y/N)",
+            (40, 60),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.8,
+            (0, 255, 255),
+            2)
+
+        # Timeout safety
+        if time.time() - prompt_start_time > PROMPT_TIMEOUT:
+            asking_user = False
+            egg_counter = 0
+
+    cv2.imshow("Segmentation - best.pt", frame)
+
+    key = cv2.waitKey(1) & 0xFF
+
+    # ESC exit
+    if key == 27:
+        break
+
+    #  USER RESPONSE 
+    if asking_user:
+        if key == ord('y'):
+            print("PINCH GRIP ACTIVATED (egg)")
+            asking_user = False
+            egg_counter = 0
+
+        elif key == ord('n'):
+            print("Cancelled")
+            asking_user = False
+            egg_counter = 0
+
+cap.release()
+cv2.destroyAllWindows()
